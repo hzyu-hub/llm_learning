@@ -69,7 +69,7 @@ def feed_forward(x, w1, b1, w2, b2):
     return output
 
 
-class TransformerBlock(nn.Module):
+class EncoderBlock(nn.Module):
     """A simplified Post_layerNorm Transformer block."""
 
     def __init__(self, d_model, num_heads, d_ff):
@@ -153,10 +153,10 @@ position_vectors = position_embedding(position_ids)  # (1, 3, d_model)
 x = word_vectors + position_vectors  # (1, 3, d_model)
 
 # 6. Create a Transformer block and apply it to the input
-transformer_block = TransformerBlock(d_model, num_heads, d_ff)
+encoder_block = EncoderBlock(d_model, num_heads, d_ff)
 
 
-output, attention_weights = transformer_block(x)
+output, attention_weights = encoder_block(x)
 
 print("tokens:", tokens)
 print("input shape:", tuple(x.shape))
