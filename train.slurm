@@ -1,0 +1,26 @@
+#!/bin/bash
+#SBATCH --job-name=gpt2-test
+#SBATCH --account=def-dayem_gpu
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --gpus=h100_1g.10gb:1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --time=00:30:00
+#SBATCH --output=gpt2-%j.out
+
+set -euo pipefail
+
+cd "$HOME/llm_learning"
+
+module load StdEnv/2023 python/3.11
+source "$HOME/venv/bin/activate"
+
+export OMP_NUM_THREADS="$SLURM_CPUS_PER_TASK"
+
+srun python -u GPT-2.py \
+  --text shakespeare.txt \
+  --device cuda \
+  --steps 5000 \
+  --eval-interval 20 \
+  --generate 500
