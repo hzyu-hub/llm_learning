@@ -8,6 +8,7 @@ Use --text corpus.txt to read your own text instead of Tiny Shakespeare.
 
 import argparse
 import math
+import time
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -171,16 +172,23 @@ def estimate_loss(model, splits, generators, batch_size, device, batches=10):
 
 
 @torch.no_grad()
-def generate(model, prompt, count, temperature=0.8):
+def generate(model, prompt, count, chars, temperature=0.5, delay=0.0):
     """Preserve the prompt and sample using only the latest context window."""
     was_training = model.training
     model.eval()
     try:
         tokens = prompt
+        print("\n" + "".join(chars[i] for i in prompt[0].tolist()), end="", flush=True)
         for _ in range(count):
             logits = model(tokens[:, -model.context_length :])[:, -1, :]
             next_token = torch.multinomial((logits / temperature).softmax(-1), 1)
             tokens = torch.cat((tokens, next_token), dim=1)
+            print(
+                chars[next_token[0, 0].item()], end="", flush=True
+            )  # Print char immediately
+            if delay > 0:
+                time.sleep(delay)
+        print()  # Print a newline at the end
         return tokens
     finally:
         model.train(was_training)
@@ -218,16 +226,33 @@ def main():
         action="store_true",
         help="Continue from the checkpoint instead of starting over",
     )
+    parser.add_argument(
+        "--prompt",
+        default=None,
+        help="Custom seed text for generation (defaults to the first training character)",
+    )
     args = parser.parse_args()
 
     if args.steps < 0 or args.eval_interval < 1 or args.generate < 0:
         parser.error("steps/generate must be nonnegative and eval-interval positive")
+    if args.prompt == "":
+        parser.error("--prompt must not be empty")
 
     torch.manual_seed(42)
     context_length, batch_size = 128, 8
 
     device = select_device(args.device)
     chars, train, val = prepare_data(load_text(args.text), context_length)
+
+    if args.prompt is None:
+        prompt = train[:1].unsqueeze(0).to(device)  # Default: first training character
+    else:
+        stoi = {char: index for index, char in enumerate(chars)}  # Map char -> token ID
+        missing = sorted(set(args.prompt) - set(stoi))  # Check for unknown characters
+        if missing:
+            raise ValueError(f"Prompt contains characters not in vocabulary: {missing}")
+        prompt_ids = [stoi[char] for char in args.prompt]  # Encode prompt string into IDs
+        prompt = torch.tensor([prompt_ids], dtype=torch.long, device=device)  # Shape [1, T_prompt]
 
     # Record the architecture needed to reconstruct the model.
     model_config = {
@@ -332,9 +357,7 @@ def main():
         nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         optimizer.step()
 
-    prompt = train[:1].unsqueeze(0).to(device)
-    output = generate(model, prompt, args.generate)
-    print("\n" + "".join(chars[index] for index in output[0].tolist()))
+    output = generate(model, prompt, args.generate, chars, delay=0.05)
 
 
 if __name__ == "__main__":
