@@ -1,16 +1,11 @@
-"""Train an educational GPT-2-style character model on real UTF-8 text.
+"""Train a small character-level GPT-2-style model on one repeated sentence.
 
-This is a small model trained from scratch, not exact pretrained GPT-2:
-character tokens replace byte-pair tokens, and attention has no biases/dropout.
-Run: python3 -B train_gpt2.py --device auto --steps 1000
-Use --text corpus.txt to read your own text instead of Tiny Shakespeare.
+Run: python3 -B -u GPT-2.py --device auto --steps 400 --prompt "I love"
 """
 
 import argparse
 import math
 import time
-from pathlib import Path
-from urllib.request import urlopen
 
 import torch
 from torch import nn
@@ -109,15 +104,8 @@ class GPT2(nn.Module):
         return x @ self.token_embeddings.T
 
 
-TEXT_URL = "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt"
-
-
-def load_text(path=None):
-    """Read the complete corpus into memory, without caching a download."""
-    if path is not None:
-        return Path(path).read_text(encoding="utf-8")
-    with urlopen(TEXT_URL, timeout=30) as response:
-        return response.read().decode("utf-8")
+# Repeat the sentence so both splits can supply full training windows.
+EXAMPLE_TEXT = "I love China, and I love Canada.\n" * 60
 
 
 def prepare_data(text, context_length):
@@ -209,9 +197,8 @@ def select_device(name):
 
 
 def main():
-    """Train on real text, periodically save, and optionally resume."""
+    """Train on the example, periodically save, and optionally resume."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--text", help="Optional UTF-8 corpus path")
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument(
         "--device",
@@ -220,7 +207,7 @@ def main():
     )
     parser.add_argument("--eval-interval", type=int, default=200)
     parser.add_argument("--generate", type=int, default=200)
-    parser.add_argument("--checkpoint", default="gpt2_checkpoint.pt")
+    parser.add_argument("--checkpoint", default="love_example_checkpoint.pt")
     parser.add_argument(
         "--resume",
         action="store_true",
@@ -242,7 +229,7 @@ def main():
     context_length, batch_size = 128, 8
 
     device = select_device(args.device)
-    chars, train, val = prepare_data(load_text(args.text), context_length)
+    chars, train, val = prepare_data(EXAMPLE_TEXT, context_length)
 
     if args.prompt is None:
         prompt = train[:1].unsqueeze(0).to(device)  # Default: first training character
