@@ -251,8 +251,12 @@ def main():
         missing = sorted(set(args.prompt) - set(stoi))  # Check for unknown characters
         if missing:
             raise ValueError(f"Prompt contains characters not in vocabulary: {missing}")
-        prompt_ids = [stoi[char] for char in args.prompt]  # Encode prompt string into IDs
-        prompt = torch.tensor([prompt_ids], dtype=torch.long, device=device)  # Shape [1, T_prompt]
+        prompt_ids = [
+            stoi[char] for char in args.prompt
+        ]  # Encode prompt string into IDs
+        prompt = torch.tensor(
+            [prompt_ids], dtype=torch.long, device=device
+        )  # Shape [1, T_prompt]
 
     # Record the architecture needed to reconstruct the model.
     model_config = {
