@@ -18,9 +18,10 @@ source "$HOME/venv/bin/activate"
 
 export OMP_NUM_THREADS="$SLURM_CPUS_PER_TASK"
 
-srun python -u GPT-2.py \
-  --text shakespeare.txt \
+srun python -B -u GPT-2.py \
   --device cuda \
-  --steps 5000 \
-  --eval-interval 20 \
-  --generate 500
+  --steps 400 \
+  --eval-interval 100 \
+  --checkpoint love_example_checkpoint.pt \
+  --prompt "I love" \
+  --generate 200
