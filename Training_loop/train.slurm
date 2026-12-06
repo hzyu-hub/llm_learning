@@ -20,7 +20,7 @@ export OMP_NUM_THREADS="$SLURM_CPUS_PER_TASK"
 
 srun python -B -u Training_loop.py \
   --device cuda \
-  --steps 5000 \
+  --steps 10000 \
   --eval-interval 200 \
   --checkpoint shakespeare_checkpoint.pt \
   --generate 500

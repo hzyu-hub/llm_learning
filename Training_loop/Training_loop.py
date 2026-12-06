@@ -11,6 +11,7 @@ from pathlib import Path
 import torch
 from torch import nn
 from torch.nn import functional as F
+from torch.utils.tensorboard import SummaryWriter
 
 
 def LayerNorm(x, gamma, beta, eps=1e-5):
@@ -387,53 +388,64 @@ def main():
         flush=True,
     )
 
-    for step in range(start_step, args.steps + 1):
-        if step % args.eval_interval == 0 or step == args.steps:
-            losses = estimate_loss(
-                model,
-                {"train": train, "val": val},
-                eval_rngs,
-                batch_size,
-                device,
-            )
-
-            print(
-                f"step {step}: train={losses['train']:.4f} val={losses['val']:.4f}",
-                flush=True,
-            )
-
-            # At this point, exactly 'step' optimizer updates are complete.
-            if step > 0:
-                torch.save(
-                    {
-                        "model": model.state_dict(),
-                        "optimizer": optimizer.state_dict(),
-                        "step": step,
-                        "chars": chars,
-                        "model_config": model_config,
-                        "train_rng": train_rng.get_state(),
-                        "eval_rngs": {
-                            name: generator.get_state()
-                            for name, generator in eval_rngs.items()
-                        },
-                    },
-                    args.checkpoint,
+    writer = SummaryWriter("runs/shakespeare")
+    try:
+        for step in range(start_step, args.steps + 1):
+            if step % args.eval_interval == 0 or step == args.steps:
+                losses = estimate_loss(
+                    model,
+                    {"train": train, "val": val},
+                    eval_rngs,
+                    batch_size,
+                    device,
                 )
+
+                writer.add_scalars(
+                    "Loss",
+                    {"Train": losses["train"], "Validation": losses["val"]},
+                    step,
+                )
+                writer.flush()
+
                 print(
-                    f"Saved {args.checkpoint} at step {step}",
+                    f"step {step}: train={losses['train']:.4f} val={losses['val']:.4f}",
                     flush=True,
                 )
 
-        if step == args.steps:
-            break
+                # At this point, exactly 'step' optimizer updates are complete.
+                if step > 0:
+                    torch.save(
+                        {
+                            "model": model.state_dict(),
+                            "optimizer": optimizer.state_dict(),
+                            "step": step,
+                            "chars": chars,
+                            "model_config": model_config,
+                            "train_rng": train_rng.get_state(),
+                            "eval_rngs": {
+                                name: generator.get_state()
+                                for name, generator in eval_rngs.items()
+                            },
+                        },
+                        args.checkpoint,
+                    )
+                    print(
+                        f"Saved {args.checkpoint} at step {step}",
+                        flush=True,
+                    )
 
-        x, y = get_batch(train, batch_size, context_length, device, train_rng)
+            if step == args.steps:
+                break
 
-        optimizer.zero_grad(set_to_none=True)
-        loss = batch_loss(model, x, y)
-        loss.backward()
-        nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        optimizer.step()
+            x, y = get_batch(train, batch_size, context_length, device, train_rng)
+
+            optimizer.zero_grad(set_to_none=True)
+            loss = batch_loss(model, x, y)
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+    finally:
+        writer.close()
 
     output = generate(
         model,
