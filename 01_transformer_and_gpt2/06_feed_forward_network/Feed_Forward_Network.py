@@ -1,39 +1,36 @@
+from pathlib import Path
+import sys
+
+_PHASE_DIR = Path(__file__).resolve().parents[1]
+for _mod_dir in ("04_multi_head_attention", "05_residual_connections_and_layernorm"):
+    sys.path.insert(0, str(_PHASE_DIR / _mod_dir))
+
 import torch
 from Multi_Head_Attention import multi_head_attention
+from Residual_Connection_LayerNorm import residual_connection_and_layernorm
 from torch import nn
 
 
-def residual_connection_and_layernorm(x, attention_output, gamma, beta, eps):
+def feed_forward_network(x, w_1, b_1, w_2, b_2):
     """
-    Apply residual connection and layer normalization.
+    Implements a feed forward network with two linear layers and a ReLU activation function.
 
     Args:
         x: Input tensor of shape (batch_size, seq_length, d_model)
-        attention_output: Output from the multi-head attention mechanism of shape (batch_size, seq_length, d_model)
-        gamma: Scale parameter of shape (d_model,)
-        beta: Bias parameter of shape (d_model,)
-        eps: A small value to avoid division by zero
+        w_1: Weight tensor for the first linear layer of shape (d_model, d_ff)
+        b_1: Bias tensor for the first linear layer of shape (d_ff,)
+        w_2: Weight tensor for the second linear layer of shape (d_ff, d_model)
+        b_2: Bias tensor for the second linear layer of shape (d_model,)
+
+    Returns:
+        Output tensor of shape (batch_size, seq_length, d_model)
     """
+    # Expand each token from 4 features to 16 fearues
+    linear_1 = x @ w_1 + b_1  # Linear transformation
+    relu = torch.relu(linear_1)  # ReLU activation
+    linear_2 = relu @ w_2 + b_2  # Second linear transformation
 
-    # Apply residual connenction
-    residual_output = x + attention_output
-
-    # Apply layer normalization
-    mean = residual_output.mean(
-        dim=-1, keepdim=True
-    )  # calculate mean along the last dimension
-
-    variance = (
-        (residual_output - mean).pow(2).mean(dim=-1, keepdim=True)
-    )  # calculate variance along the last dimension
-
-    normalized = (residual_output - mean) / torch.sqrt(
-        variance + eps
-    )  # normalize the residual output
-
-    layernorm_output = gamma * normalized + beta  # apply scale and bias
-
-    return layernorm_output
+    return linear_2  # Output of the feed forward network
 
 
 if __name__ == "__main__":
@@ -84,5 +81,15 @@ if __name__ == "__main__":
         x, attention_output, gamma, beta, eps
     )
 
-    print("residual_layernorm_output:", residual_layernorm_output)
-    print("residual_layernorm_output shape:", residual_layernorm_output.shape)
+    # 9. Apply feed forward network
+    d_ff = 16  # Dimension of the feed forward network
+    w_1 = nn.Parameter(torch.randn(d_model, d_ff))  # Weight for the first linear layer
+    b_1 = nn.Parameter(torch.randn(d_ff))  # Bias for the first linear layer
+    w_2 = nn.Parameter(torch.randn(d_ff, d_model))  # Weight for the second linear layer
+    b_2 = nn.Parameter(torch.randn(d_model))  # Bias for the second linear layer
+    feed_forward_output = feed_forward_network(
+        residual_layernorm_output, w_1, b_1, w_2, b_2
+    )
+
+    print("feed_forward_output:", feed_forward_output)
+    print("feed_forward_output shape:", feed_forward_output.shape)

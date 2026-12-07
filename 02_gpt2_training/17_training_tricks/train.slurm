@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-cd "$HOME/llm_learning/Training_loop"
+cd "$HOME/llm_learning/02_gpt2_training/17_training_tricks"
 
 module load StdEnv/2023 python/3.11
 source "$HOME/venv/bin/activate"

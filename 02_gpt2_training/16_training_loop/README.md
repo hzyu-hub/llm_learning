@@ -1,3 +1,152 @@
+# GPT-2 Training Loop
+
+## 1. Concepts: Big Picture and Analogy
+
+In `13_14_15_gpt2.md`, we built the GPT-2 architecture and tested it on one repeated sentence. A real corpus like Tiny Shakespeare (`shakespeare.txt`, $1{,}115{,}394$ characters) is too large to memorize word for word, so the model learns patterns through a structured **training loop**.
+
+Think of training a language model like preparing an actor for a closed-book Shakespeare exam:
+
+1. **Prepare the script (`prepare_data`)**: Collect every unique character into a sorted vocabulary `chars` of size $V$, map each character to an integer ID, and split the token stream contiguously into 90% study pages (`train`) and 10% unseen mock exam (`val`). Splitting before slicing windows prevents text leakage across splits.
+2. **Pull study flashcards (`get_batch`)**: Sample `batch_size` random starting positions and slice windows of length `context_length` ($T$). Input `x` holds each window, and target `y` is the exact same window shifted right by one character. Because causal masking blocks future positions, **one window of length $T$ creates $T$ parallel next-character tasks**.
+3. **Predict logits (`GPT2.forward`)**: Pass `x` through token and learned positional embeddings, stacked Pre-LN Transformer blocks, final LayerNorm, and the tied output head (`x @ self.token_embeddings.T`) to get raw scores `logits` of shape `(B, T, V)`.
+4. **Measure surprise (`batch_loss`)**: Cross-entropy compares predicted next-token probabilities against `y`. Random guessing at step 0 gives loss around $\ln(V)$; confident correct predictions drive loss toward 0.
+5. **Update weights safely (`zero_grad`, `backward`, `clip_grad_norm_`, `step`)**: Clear prior gradients (`set_to_none=True`), backpropagate gradients (`loss.backward()`), cap global L2 gradient norm at `1.0`, and apply AdamW (`optimizer.step()`).
+6. **Run periodic mock exams and log curves (`estimate_loss`, `SummaryWriter`)**: Every `eval_interval` steps (and at the final step), disable gradient tracking (`@torch.no_grad()`), switch to `model.eval()`, average loss across $M = 10$ independent `train` and `val` batches, log both curves to TensorBoard (`runs/shakespeare`), and restore `model.train(was_training)` inside `finally`. When `train` keeps falling while `val` stalls or climbs, overfitting has begun.
+7. **Checkpoint and resume (`torch.save`, `--resume`)**: After each evaluation with `step > 0`, save `model`, `optimizer`, `step`, `chars`, `model_config`, `train_rng`, and `eval_rngs` to disk. Resuming validates that the vocabulary and architecture still match, restores weights and RNG states, and continues from `start_step`.
+8. **Decode text (`generate`)**: Feed a seed prompt (`--prompt`, defaulting to the first training character) and stream one character at a time (`flush=True`, optional `delay`) using standard decoding controls:
+   - **Greedy (`--greedy` / `greedy=True`)**: always pick `argmax` (deterministic).
+   - **Temperature (`--temperature`)**: divide logits by $\tau > 0$ before softmax (default `0.5`; lower $\tau$ is sharper, higher $\tau$ is more varied).
+   - **Top-k (`--top-k`)**: keep only the $k$ highest-logit tokens and mask the rest to $-\infty$.
+   - **Top-p / nucleus (`--top-p`)**: sort probabilities descending and keep the smallest set whose cumulative probability reaches $p$, always keeping at least the top-1 token.
+
+### Running Corpus and Default Configuration
+
+`Training_loop.py` trains directly on Tiny Shakespeare (`shakespeare.txt`), placed in the same directory as the script:
+
+- **Corpus**: $L = 1{,}115{,}394$ characters across $V = 65$ unique sorted characters, split contiguously into `train = 1,003,854` (90%) and `val = 111,540` (10%).
+- **Model**: `GPT2` with `vocab_size = 65`, `d_model = 128`, `num_heads = 4`, `d_ff = 512`, `num_layers = 4`, `context_length = 128`.
+- **Training defaults**: `batch_size = 8`, `AdamW(lr=3e-4)`, global gradient clipping at `1.0`, `eval_interval = 200`, `batches = 10` per evaluation split, deterministic seeds (`42` for training, `43`/`44` for train/val evaluation).
+- **Baseline and curve reference**: Random initialization starts near $\ln(65) \approx 4.1744$ (observed step 0: `train=4.1810`, `val=4.1754`). On a Rorqual H100 GPU, 5,000 steps take about 1m 15s (`train=1.5551`, `val=1.7406`), and pushing to 10,000 steps reaches `train=1.4301` while `val` plateaus near `1.64` to `1.67` (onset of overfitting).
+
+### Standard GPT-2 Pieces Deferred to Later Lessons
+
+- Attention and residual dropout (`17_Training_Tricks`)
+- Residual-projection scaled initialization $0.02 / \sqrt{2N}$ (`17_Training_Tricks`)
+- Learning-rate warmup with cosine decay (`17_Training_Tricks`)
+- Parameter-grouped AdamW weight decay excluding biases and LayerNorm weights (`17_Training_Tricks`)
+- Mixed precision `torch.amp` (`19_Fast_Training`), BPE tokenization (`22_BPE_Tokenizer_Train`), and KV caching (`28_KV_Cache`)
+
+---
+
+## 2. Math: Formulas and Code Mapping
+
+### 2.1 Contiguous Split and Sliding-Window Batching (`prepare_data`, `get_batch`)
+
+Given token stream $d = (d_{0}, \dots, d_{L-1})$, split at $b_{\text{split}} = \lfloor 0.9 L \rfloor$:
+
+$$
+d_{\text{train}} = d_{0 : b_{\text{split}}}, \qquad d_{\text{val}} = d_{b_{\text{split}} : L}
+$$
+
+For Tiny Shakespeare ($L = 1{,}115{,}394$), $b_{\text{split}} = 1{,}003{,}854$, giving $|d_{\text{train}}| = 1{,}003{,}854$ and $|d_{\text{val}}| = 111{,}540$. Each split must hold at least $T + 1$ tokens so at least one input-target window exists.
+
+For a batch of $B$ windows of length $T$ (default $B = 8$, $T = 128$), sample random starts $s_{b} \in \{0, \dots, |d_{\text{split}}| - T - 1\}$:
+
+$$
+x_{b, t} = d_{\text{split}}[s_{b} + t], \qquad y_{b, t} = d_{\text{split}}[s_{b} + t + 1], \qquad 0 \le t < T
+$$
+
+In `get_batch`, broadcasting `indices = starts[:, None] + offsets` constructs the `(B, T)` index grid, and slicing `data[indices]` and `data[indices + 1]` enforces the shift invariant $y_{b, t} = x_{b, t+1}$ for $0 \le t < T - 1$.
+
+### 2.2 Next-Token Cross-Entropy and Step-0 Baseline (`batch_loss`)
+
+From raw logits $z_{b, t} \in \mathbb{R}^{V}$, softmax gives next-token probabilities and cross-entropy averages negative log-likelihood across all $B \cdot T$ positions:
+
+$$
+P(v \mid x_{b, \le t}) = \dfrac{\exp(z_{b, t, v})}{\sum_{j=0}^{V-1} \exp(z_{b, t, j})}, \qquad
+\mathcal{L} = -\dfrac{1}{BT} \sum_{b=0}^{B-1} \sum_{t=0}^{T-1} \ln P(y_{b, t} \mid x_{b, \le t})
+$$
+
+At initialization, logits are near zero so $P(v \mid x_{b, \le t}) \approx \dfrac{1}{V}$ and:
+
+$$
+\mathcal{L}_{0} \approx -\ln\!\left(\dfrac{1}{V}\right) = \ln(V)
+$$
+
+For Tiny Shakespeare ($V = 65$), $\ln(65) \approx 4.1744$, matching the observed step-0 losses (`train=4.1810`, `val=4.1754`). In code, `F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1))` computes $\mathcal{L}$ directly from raw logits.
+
+### 2.3 Gradient Norm Clipping and Periodic Evaluation (`clip_grad_norm_`, `estimate_loss`)
+
+Global L2 clipping caps the combined gradient norm across all parameter tensors at threshold $c = 1.0$:
+
+$$
+\|g\|_{2} = \sqrt{\sum_{i} \|g_{i}\|_{2}^{2}}, \qquad g_{\text{clipped}} = \min\!\left(1, \dfrac{c}{\|g\|_{2}}\right) g
+$$
+
+Periodic evaluation reduces single-batch noise by averaging over $M = 10$ independent batches per split under `@torch.no_grad()` and `model.eval()` using dedicated evaluation generators (`eval_rngs`):
+
+$$
+\hat{\mathcal{L}}_{\text{split}} = \dfrac{1}{M} \sum_{m=1}^{M} \mathcal{L}(x^{(m)}, y^{(m)})
+$$
+
+Both $\hat{\mathcal{L}}_{\text{train}}$ and $\hat{\mathcal{L}}_{\text{val}}$ are written to TensorBoard via `writer.add_scalars("Loss", ...)` and printed to stdout, while `finally: model.train(was_training)` restores training mode.
+
+### 2.4 Standard Decoding (`generate`)
+
+Using the last-position logits $z \in \mathbb{R}^{V}$ from `tokens[:, -model.context_length :]`:
+
+- **Greedy**: $\hat{w} = \arg\max_{v} z_{v}$.
+- **Temperature**: $\tilde{z}_{v} = z_{v} / \tau$ ($\tau > 0$).
+- **Top-k**: keep only $\tilde{z}_{v} \ge \tilde{z}_{(k)}$ and set smaller entries to $-\infty$.
+- **Top-p (nucleus)**: sort descending into $p_{(1)} \ge \dots \ge p_{(V)}$, compute $C_{r} = \sum_{j=1}^{r} p_{(j)}$, mark $C_{r} > p$, shift the mask right by 1, and set index 0 to `False` so the boundary token and top-1 token are always kept. Renormalize via softmax and sample with `torch.multinomial`. Both `top_k=1` and tiny `top_p` (e.g. $10^{-6}$) collapse to greedy decoding.
+
+---
+
+## 3. Diagram: Training Loop and Decoding Flow
+
+```mermaid
+flowchart TD
+    cli["Parse CLI flags, select_device, read shakespeare.txt"] --> prep["prepare_data: vocab chars (V=65) and 90/10 train/val split"]
+    prep --> prompt["Encode --prompt (or default to first training token)"]
+    prompt --> init["Init GPT2, AdamW(lr=3e-4), train_rng, eval_rngs, start_step=0"]
+    init --> res_q{"--resume?"}
+    res_q -- Yes --> load["Load checkpoint, validate chars/model_config, restore weights + RNGs + start_step"]
+    res_q -- No --> writer["Open SummaryWriter('runs/shakespeare')"]
+    load --> writer
+    writer --> loop["For step in start_step..args.steps"]
+
+    loop --> eval_q{"step % eval_interval == 0 or step == args.steps?"}
+    eval_q -- Yes --> est["estimate_loss: model.eval() + no_grad() over 10 batches per split"]
+    est --> restore["finally: model.train(was_training)"]
+    restore --> log["Log to TensorBoard + stdout; save checkpoint if step > 0"]
+    log --> done_q{"step == args.steps?"}
+    eval_q -- No --> done_q
+
+    done_q -- No --> batch["get_batch(train, batch_size, context_length, train_rng) -> x, y"]
+    batch --> zero["optimizer.zero_grad(set_to_none=True)"]
+    zero --> fwd["batch_loss: logits = model(x) -> F.cross_entropy(logits, y)"]
+    fwd --> bwd["loss.backward()"]
+    bwd --> clip["clip_grad_norm_(model.parameters(), 1.0)"]
+    clip --> opt["optimizer.step()"]
+    opt --> loop
+
+    done_q -- Yes --> close["finally: writer.close()"]
+    close --> gen["generate(model, prompt, count, chars, temperature, top_k, top_p, greedy, delay)"]
+    gen --> last["Take last-step logits from tokens[:, -context_length:]"]
+    last --> greedy_q{"greedy?"}
+    greedy_q -- Yes --> argmax["Pick argmax token deterministically"]
+    greedy_q -- No --> sample["Scale temperature -> top_k -> top_p -> softmax -> multinomial"]
+    argmax --> append["Append next_token and stream char (flush=True, delay)"]
+    sample --> append
+```
+
+---
+
+## 4. Runnable Implementation
+
+This script matches `~/llm_learning/Training_loop/Training_loop.py` on Rorqual. It extends the GPT-2 model from `13_14_15_gpt2.md` with Tiny Shakespeare data loading, CLI flags, checkpoint save/resume (including RNG states), TensorBoard loss logging (`SummaryWriter`), and real-time streaming generation with greedy, `temperature`, `top_k`, and `top_p` decoding.
+
+```python
 """Train a character-level GPT-2-style model on Tiny Shakespeare.
 
 Run: python3 -B -u Training_loop/Training_loop.py --device cuda --steps 2000 --generate 500
@@ -21,7 +170,7 @@ def LayerNorm(x, gamma, beta, eps=1e-5):
     return gamma * (x - mean) * torch.rsqrt(variance + eps) + beta
 
 
-def masked_causal_attention(x, w_q, w_k, w_v, w_o, num_heads, mask, *, training):
+def masked_causal_attention(x, w_q, w_k, w_v, w_o, num_heads, mask):
     """Attend to allowed positions (True in the shared 2D causal mask)."""
     batch, length, d_model = x.shape
     head_dim = d_model // num_heads
@@ -30,7 +179,6 @@ def masked_causal_attention(x, w_q, w_k, w_v, w_o, num_heads, mask, *, training)
     v = (x @ w_v).view(batch, length, num_heads, head_dim).transpose(1, 2)
     scores = (q @ k.transpose(-2, -1)) / math.sqrt(head_dim)
     weights = scores.masked_fill(~mask, float("-inf")).softmax(dim=-1)
-    weights = F.dropout(weights, p=0.1, training=training)
     attended = (weights @ v).transpose(1, 2).contiguous().view(batch, length, d_model)
     return attended @ w_o
 
@@ -43,16 +191,16 @@ def feed_forward(x, w1, b1, w2, b2):
 class TransformerBlock(nn.Module):
     """Use pre-normalization and residual connections for both sublayers."""
 
-    def __init__(self, d_model, num_heads, d_ff, residual_std=0.02):
+    def __init__(self, d_model, num_heads, d_ff):
         super().__init__()
         self.num_heads = num_heads
         self.w_q = nn.Parameter(torch.randn(d_model, d_model) * 0.02)
         self.w_k = nn.Parameter(torch.randn(d_model, d_model) * 0.02)
         self.w_v = nn.Parameter(torch.randn(d_model, d_model) * 0.02)
-        self.w_o = nn.Parameter(torch.randn(d_model, d_model) * residual_std)
+        self.w_o = nn.Parameter(torch.randn(d_model, d_model) * 0.02)
         self.w1 = nn.Parameter(torch.randn(d_model, d_ff) * 0.02)
         self.b1 = nn.Parameter(torch.zeros(d_ff))
-        self.w2 = nn.Parameter(torch.randn(d_ff, d_model) * residual_std)
+        self.w2 = nn.Parameter(torch.randn(d_ff, d_model) * 0.02)
         self.b2 = nn.Parameter(torch.zeros(d_model))
         self.gamma1 = nn.Parameter(torch.ones(d_model))
         self.beta1 = nn.Parameter(torch.zeros(d_model))
@@ -61,21 +209,11 @@ class TransformerBlock(nn.Module):
 
     def forward(self, x, mask):
         normalized = LayerNorm(x, self.gamma1, self.beta1)
-        attention = masked_causal_attention(
-            normalized,
-            self.w_q,
-            self.w_k,
-            self.w_v,
-            self.w_o,
-            self.num_heads,
-            mask,
-            training=self.training,
+        x = x + masked_causal_attention(
+            normalized, self.w_q, self.w_k, self.w_v, self.w_o, self.num_heads, mask
         )
-        x = x + F.dropout(attention, p=0.1, training=self.training)
         normalized = LayerNorm(x, self.gamma2, self.beta2)
-        ff = feed_forward(normalized, self.w1, self.b1, self.w2, self.b2)
-        x = x + F.dropout(ff, p=0.1, training=self.training)
-        return x
+        return x + feed_forward(normalized, self.w1, self.b1, self.w2, self.b2)
 
 
 class GPT2(nn.Module):
@@ -96,16 +234,12 @@ class GPT2(nn.Module):
         if d_model % num_heads:
             raise ValueError("d_model must be divisible by num_heads")
         self.context_length = context_length
-        residual_std = 0.02 / math.sqrt(2 * num_layers)
         self.token_embeddings = nn.Parameter(torch.randn(vocab_size, d_model) * 0.02)
         self.positional_embeddings = nn.Parameter(
             torch.randn(context_length, d_model) * 0.02
         )
         self.transformer_blocks = nn.ModuleList(
-            [
-                TransformerBlock(d_model, num_heads, d_ff, residual_std)
-                for _ in range(num_layers)
-            ]
+            [TransformerBlock(d_model, num_heads, d_ff) for _ in range(num_layers)]
         )
         self.gamma_final = nn.Parameter(torch.ones(d_model))
         self.beta_final = nn.Parameter(torch.zeros(d_model))
@@ -114,7 +248,6 @@ class GPT2(nn.Module):
         length = tokens.size(1)
         positions = torch.arange(length, device=tokens.device)
         x = self.token_embeddings[tokens] + self.positional_embeddings[positions]
-        x = F.dropout(x, p=0.1, training=self.training)
         mask = torch.ones(length, length, dtype=torch.bool, device=tokens.device).tril()
         for block in self.transformer_blocks:
             x = block(x, mask)
@@ -264,46 +397,6 @@ def select_device(name):
     return torch.device(name)
 
 
-def get_lr(step, warmup_steps, decay_steps, max_lr, min_lr):
-    """Return the scheduled learning rate using linear warmup and cosine decay."""
-    if warmup_steps > 0 and step < warmup_steps:
-        return max_lr * (step + 1) / warmup_steps  # Linear ramp up to max_lr
-    if step >= decay_steps:
-        return min_lr  # Hold at min_lr after cosine decay ends
-    ratio = (step - warmup_steps) / (
-        decay_steps - warmup_steps
-    )  # Decay progress in [0, 1)
-    cosine = 0.5 * (1.0 + math.cos(math.pi * ratio))  # Smooth weight from 1 down to 0
-    return min_lr + cosine * (max_lr - min_lr)  # Interpolate between max_lr and min_lr
-
-
-def make_optimizer(model, lr, weight_decay=0.1, betas=(0.9, 0.95)):
-    """Build AdamW with weight decay on 2D matrices only and exempt 1D parameters."""
-    decay = []  # 2D weight matrices and embedding tables
-    no_decay = []  # 1D biases and LayerNorm scale/shift vectors
-    for param in model.parameters():
-        if not param.requires_grad:
-            continue  # Skip frozen parameters if any exist
-        if param.ndim >= 2:
-            decay.append(param)  # Apply decoupled weight decay to matrices
-        else:
-            no_decay.append(param)  # Keep biases and LayerNorm vectors unpenalized
-
-    decay_count = sum(p.numel() for p in decay)  # Total decayed parameter elements
-    no_decay_count = sum(p.numel() for p in no_decay)  # Total exempt parameter elements
-    print(
-        f"optimizer groups: decay={len(decay)} tensors ({decay_count:,} params), "
-        f"no_decay={len(no_decay)} tensors ({no_decay_count:,} params)",
-        flush=True,
-    )
-
-    param_groups = [
-        {"params": decay, "weight_decay": weight_decay},
-        {"params": no_decay, "weight_decay": 0.0},
-    ]
-    return torch.optim.AdamW(param_groups, lr=lr, betas=betas, eps=1e-8)
-
-
 def main():
     """Train on shakespeare.txt, periodically save, and optionally resume."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -400,13 +493,7 @@ def main():
     }
 
     model = GPT2(**model_config).to(device)
-    max_lr = 6e-4  # Peak learning rate after warmup
-    min_lr = 6e-5  # Floor learning rate (10% of max_lr)
-    warmup_steps = 500  # Linear warmup over the first 5% of 10,000 steps
-    max_norm = 1.0  # Clip gradients to this norm to avoid instability
-    weight_decay = 0.1  # Stronger L2 shrinkage on 2D matrices only
-    betas = (0.9, 0.95)  # Standard LLM AdamW moments (faster beta2 adaptation)
-    optimizer = make_optimizer(model, lr=max_lr, weight_decay=weight_decay, betas=betas)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
 
     train_rng = torch.Generator().manual_seed(42)
     eval_rngs = {
@@ -450,9 +537,7 @@ def main():
         flush=True,
     )
 
-    writer = SummaryWriter("runs/shakespeare_adamw_grouped")
-    clipped_steps = 0
-    total_updates = 0
+    writer = SummaryWriter("runs/shakespeare")
     try:
         for step in range(start_step, args.steps + 1):
             if step % args.eval_interval == 0 or step == args.steps:
@@ -471,12 +556,8 @@ def main():
                 )
                 writer.flush()
 
-                clip_pct = (
-                    100.0 * clipped_steps / total_updates if total_updates > 0 else 0.0
-                )
-
                 print(
-                    f"step {step}: train={losses['train']:.4f} val={losses['val']:.4f} clipped={clip_pct:.1f}%",
+                    f"step {step}: train={losses['train']:.4f} val={losses['val']:.4f}",
                     flush=True,
                 )
 
@@ -510,26 +591,8 @@ def main():
             optimizer.zero_grad(set_to_none=True)
             loss = batch_loss(model, x, y)
             loss.backward()
-            grad_norm = nn.utils.clip_grad_norm_(
-                model.parameters(), max_norm, error_if_nonfinite=True
-            ).item()
-            total_updates += 1
-            if grad_norm > max_norm:
-                clipped_steps += 1
-            lr = get_lr(
-                step, warmup_steps, args.steps, max_lr, min_lr
-            )  # Compute LR for this update
-            for group in optimizer.param_groups:
-                group["lr"] = (
-                    lr  # Update all groups (stays compatible with grouped AdamW later)
-                )
-            if step % 20 == 0 or step == args.steps - 1:
-                writer.add_scalar(
-                    "LR", lr, step
-                )  # Log enough points to see the warmup ramp clearly
-                writer.add_scalar("GradNorm/PreClip", grad_norm, step)
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
-
     finally:
         writer.close()
 
@@ -548,3 +611,51 @@ def main():
 
 if __name__ == "__main__":
     main()
+```
+
+### How to Run on Rorqual
+
+Place `shakespeare.txt` in the same folder as `Training_loop.py`, then run:
+
+```bash
+cd ~/llm_learning/Training_loop
+python -B -u Training_loop.py --device cuda --steps 5000 --eval-interval 200 --checkpoint shakespeare_checkpoint.pt --generate 500
+```
+
+To view the logged training and validation curves in TensorBoard on a Rorqual login node:
+
+```bash
+tensorboard --logdir runs/shakespeare --host 127.0.0.1 --port 6006 --load_fast=false
+```
+
+### Expected Output
+
+Exact floating-point values can vary slightly across hardware and PyTorch builds (excerpt from a 5,000-step H100 run on Rorqual):
+
+```text
+device=cuda vocab=65 train=1003854 val=111540
+step 0: train=4.1810 val=4.1754
+step 200: train=2.5364 val=2.5278
+Saved shakespeare_checkpoint.pt at step 200
+...
+step 4800: train=1.5676 val=1.7483
+Saved shakespeare_checkpoint.pt at step 4800
+step 5000: train=1.5551 val=1.7406
+Saved shakespeare_checkpoint.pt at step 5000
+For Herefond and the grace of death.
+...
+```
+
+---
+
+## 5. Review Checklist
+
+1. Build the vocabulary from the full text first, encode the stream, and split `train`/`val` contiguously (90/10) before slicing windows so no text leaks across splits.
+2. In `get_batch`, `y` is always `x` shifted right by 1 token ($y_{b, t} = x_{b, t+1}$ for $0 \le t < T - 1$), so one window of length $T$ trains $T$ next-token predictions in parallel.
+3. At step 0, an untrained model should start near $\ln(V)$ ($\approx 4.1744$ for Tiny Shakespeare's $V = 65$).
+4. Save `model`, `optimizer`, `step`, `chars`, `model_config`, `train_rng`, and `eval_rngs` in checkpoints, and verify `chars` and `model_config` when passing `--resume` so continued runs remain consistent.
+5. Each optimization step runs in strict order: `zero_grad(set_to_none=True)` -> `batch_loss` -> `loss.backward()` -> `clip_grad_norm_(..., 1.0)` -> `optimizer.step()`.
+6. Periodic evaluation uses `@torch.no_grad()`, `model.eval()`, separate eval RNGs (`43` and `44`), TensorBoard `SummaryWriter` logging (closed in `finally`), and `try ... finally: model.train(was_training)` to preserve training state.
+7. Diverging curves (`train` falling while `val` stalls or rises) signal overfitting.
+8. Standard decoding supports `greedy` (`argmax`), `temperature`, `top_k`, and `top_p`, streaming each character with `flush=True`; both `top_k=1` and tiny `top_p` collapse to greedy decoding.
+9. Dropout, scaled residual init ($0.02 / \sqrt{2N}$), LR warmup + cosine decay, parameter-grouped AdamW weight decay, BPE, KV cache, and `torch.amp` are deferred to later lessons.
