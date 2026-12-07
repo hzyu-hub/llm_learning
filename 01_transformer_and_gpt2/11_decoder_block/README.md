@@ -36,7 +36,7 @@ Start by multiplying the input vectors by learned projection matrices. Here $X$ 
 | Masked self-attention | $Q = XW_{Q}$ | $K = XW_{K}$, $V = XW_{V}$ |
 | Cross-attention | $Q = XW_{Q}$ | $K = EW_{K}$, $V = EW_{V}$ |
 
-Each sublayer learns its own matrices. In the code, the projections are reshaped into `(batch, heads, tokens, head_dim)`, where $d_{\text{head}} = d_{\text{model}} / \text{num\_heads}$. For each head, the query at position $i$ scores the key at position $j$ with a dot product. Dividing by $\sqrt{d_{\text{head}}}$ helps keep scores from growing as the head gets wider.
+Each sublayer learns its own matrices. In the code, the projections are reshaped into `(batch, heads, tokens, head_dim)`, where $`d_{\text{head}} = d_{\text{model}} / \text{num\_heads}`$. For each head, the query at position $i$ scores the key at position $j$ with a dot product. Dividing by $\sqrt{d_{\text{head}}}$ helps keep scores from growing as the head gets wider.
 
 $$
 s_{ij} = \dfrac{q_{i}\cdot k_{j}}{\sqrt{d_{\text{head}}}} + M_{ij},

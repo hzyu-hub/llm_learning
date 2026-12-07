@@ -63,7 +63,9 @@ For an input matrix $X$ with $T$ tokens and width $d$:
 
 $$Q = XW_Q, \qquad K = XW_K, \qquad V = XW_V$$
 
-$$\mathrm{Attention}(Q, K, V) = \mathrm{softmax}\!\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V$$
+```math
+\mathrm{Attention}(Q, K, V) = \mathrm{softmax}\!\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V
+```
 
 | Symbol | Shape | Meaning |
 | :--- | :--- | :--- |

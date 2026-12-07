@@ -35,7 +35,7 @@ Trace the running example `"I love China, and I love Canada.\n"` through the ful
 
 ### Token and learned positional embeddings (`GPT2.forward`)
 
-Each token ID $w_{t} \in \{0, \dots, V - 1\}$ at position $t \in \{0, \dots, T - 1\}$ is mapped to a $d_{\text{model}}$-dimensional vector by adding its token embedding and its learned position embedding:
+Each token ID $`w_{t} \in \{0, \dots, V - 1\}`$ at position $`t \in \{0, \dots, T - 1\}`$ is mapped to a $d_{\text{model}}$-dimensional vector by adding its token embedding and its learned position embedding:
 
 $$
 X^{(0)}_{t} = E_{\text{tok}}[w_{t}] + E_{\text{pos}}[t]
@@ -81,21 +81,21 @@ $$
 In `TransformerBlock.forward(x, mask)`:
 - `norm_attn = LayerNorm(x, self.gamma1, self.beta1)` computes $\text{LayerNorm}_{1}(x)$.
 - `x = x + masked_causal_attention(...)` produces $h$ while keeping the residual shortcut unnormalized.
-- `norm_ffn = LayerNorm(x, self.gamma2, self.beta2)` computes $\text{LayerNorm}_{2}(h)$, and `x + feed_forward(...)` produces $x_{\text{out}}$.
+- `norm_ffn = LayerNorm(x, self.gamma2, self.beta2)` computes $`\text{LayerNorm}_{2}(h)`$, and `x + feed_forward(...)` produces $`x_{\text{out}}`$.
 
 ### Masked causal multi-head self-attention (`masked_causal_attention`)
 
-Given normalized inputs $X \in \mathbb{R}^{T \times d_{\text{model}}}$, the layer computes queries, keys, and values $Q = X W_{Q} + b_{Q}$, $K = X W_{K} + b_{K}$, $V = X W_{V} + b_{V}$, splits them into $H = \text{num\_heads}$ heads of width $d_{\text{head}} = d_{\text{model}} / H$ (`32 / 4 = 8` in the script), and computes masked scaled dot-product attention:
+Given normalized inputs $X \in \mathbb{R}^{T \times d_{\text{model}}}$, the layer computes queries, keys, and values $Q = X W_{Q} + b_{Q}$, $K = X W_{K} + b_{K}$, $V = X W_{V} + b_{V}$, splits them into $`H = \text{num\_heads}`$ heads of width $d_{\text{head}} = d_{\text{model}} / H$ (`32 / 4 = 8` in the script), and computes masked scaled dot-product attention:
 
-$$
+```math
 \text{Attention}(Q, K, V) = \text{softmax}\!\left(\dfrac{Q K^{T}}{\sqrt{d_{\text{head}}}} + M\right) V
-$$
+```
 
 where the causal mask $M \in \mathbb{R}^{T \times T}$ enforces left-to-right reading:
 
-$$
+```math
 M_{ij} = \begin{cases} 0 & \text{if } j \le i \\ -\infty & \text{if } j > i \end{cases}
-$$
+```
 
 Because $e^{-\infty} = 0$, every token at row $i$ assigns exact probability $0$ to all future columns $j > i$. After weighting $V$, the heads are concatenated back to $d_{\text{model}}$, multiplied by $W_{O}$, and shifted by the output bias $b_{O}$. These four biases are what bring each block to the official GPT-2 count $12C^{2} + 13C$.
 
@@ -116,9 +116,9 @@ $$
 
 GPT-2 uses the tanh approximation of GELU:
 
-$$
+```math
 \text{GELU}(z) \approx 0.5 z \left(1 + \tanh\!\left(\sqrt{\dfrac{2}{\pi}}\left(z + 0.044715 z^{3}\right)\right)\right)
-$$
+```
 
 In `feed_forward(x, w1, b1, w2, b2)`, `F.gelu(x @ w1 + b1, approximate="tanh")` evaluates the hidden layer and `hidden @ w2 + b2` projects back to `d_model`.
 
@@ -138,9 +138,9 @@ $$
 
 **Sanity check before training:** When weights are random, the model guesses nearly uniformly across all $V = 15$ characters, so each target gets probability $P \approx 1 / 15$ and the starting loss should sit close to:
 
-$$
+```math
 \mathcal{L}_{\text{random}} = -\log\!\left(\dfrac{1}{V}\right) = \ln(15) \approx 2.7081
-$$
+```
 
 In `batch_loss(model, x, y)`, `logits.reshape(-1, logits.size(-1))` flattens $(B, T, V)$ into $(B \cdot T, V)$ and `F.cross_entropy(..., y.reshape(-1))` computes $\mathcal{L}$.
 
@@ -148,7 +148,7 @@ In `batch_loss(model, x, y)`, `logits.reshape(-1, logits.size(-1))` flattens $(B
 
 Each `TransformerBlock` stores two LayerNorms, causal attention, and the feed-forward network. With $C = d_{\text{model}} = 32$ in the script:
 
-- $\text{LayerNorm}_{1} + \text{LayerNorm}_{2}$: a scale $\gamma$ and a shift $\beta$ for each, so $2 \times 2C = 4C = 128$
+- $`\text{LayerNorm}_{1} + \text{LayerNorm}_{2}`$: a scale $\gamma$ and a shift $\beta$ for each, so $2 \times 2C = 4C = 128$
 - Attention $W_{Q}, W_{K}, W_{V}$ and their biases: $3C^{2} + 3C = 3168$
 - Output projection $W_{O}, b_{O}$: $C^{2} + C = 1056$
 - FFN $W_{1}, b_{1}, W_{2}, b_{2}$ with $d_{\text{ff}} = 4C$: $(C \cdot 4C + 4C) + (4C \cdot C + C) = 8C^{2} + 5C = 8352$
@@ -156,9 +156,9 @@ Each `TransformerBlock` stores two LayerNorms, causal attention, and the feed-fo
 
 The full tiny model adds the token embedding $VC$, the learned position table $T_{\text{ctx}}C$, $N$ blocks, and the final LayerNorm $2C$. Weight tying reuses $E_{\text{tok}}$ as the output head, so that matrix is counted once:
 
-$$
+```math
 \#\text{params} = VC + T_{\text{ctx}}C + N(12C^{2} + 13C) + 2C
-$$
+```
 
 In the script, $V = 15$, $T_{\text{ctx}} = 32$, $N = 2$, so $15 \times 32 + 32 \times 32 + 2 \times 12704 + 64 = 480 + 1024 + 25408 + 64 = 26976$. The assert `sum(p.numel() for p in model.parameters()) == 26976` checks this count.
 

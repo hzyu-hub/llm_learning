@@ -161,9 +161,9 @@ Both vector tensors have shape `(1, 3, 4)`, so their addition is explicit and do
 
 For token position $i$:
 
-$$
+```math
 x_i = E_{\mathrm{token}}[\mathrm{token\_id}_i] + E_{\mathrm{position}}[i]
-$$
+```
 
 Important distinctions:
 
@@ -199,7 +199,9 @@ With the convention `y = x @ w`, a weight matrix has shape `(input_features, out
 
 Each head's query projection maps four input features to two query features, so it has shape `(4, 2)`. Packing two such matrices side by side creates a `(4, 4)` matrix:
 
-$$W_Q = [W_{Q,1}\;W_{Q,2}]$$
+```math
+W_Q = [W_{Q,1}\;W_{Q,2}]
+```
 
 The code projects all heads together:
 
@@ -326,12 +328,12 @@ head_outputs = attn_weights @ v
 
 For "love" in head $h$:
 
-$$
+```math
 o_{h,\mathrm{love}} =
 a_{h,\mathrm{love},I}v_{h,I}
 + a_{h,\mathrm{love},\mathrm{love}}v_{h,\mathrm{love}}
 + a_{h,\mathrm{love},\mathrm{China}}v_{h,\mathrm{China}}
-$$
+```
 
 Each head has its own value vectors because it has its own value projection. Output shape: `(1, 2, 3, 2)`.
 

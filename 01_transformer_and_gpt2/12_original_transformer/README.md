@@ -19,7 +19,7 @@ Two design choices make the full architecture work smoothly during training and 
 2. **Autoregressive loop during inference.** At generation time, the decoder has no ground-truth target sentence. The encoder runs **once** on `source_ids` to produce `memory`, and the decoder starts from `prefix = [<BOS>]`, predicts the highest-scoring next token at the last position `[:, -1]`, appends it to `prefix`, and repeats until `<EOS>`.
 
 Two important notes apply to the toy training run in this note:
-- `weight(in_dim, out_dim)` creates a learnable parameter matrix initialized from a normal distribution scaled by $1 / \sqrt{\text{in\_dim}}$.
+- `weight(in_dim, out_dim)` creates a learnable parameter matrix initialized from a normal distribution scaled by $`1 / \sqrt{\text{in\_dim}}`$.
 - `nn.init.normal_(self.embedding.weight, mean=0.0, std=d_model ** -0.5)` starts the shared embedding matrix small so the tied output logits stay well scaled. Multiplying by $\sqrt{d_{\text{model}}}$ in `embed` then brings token vectors back to roughly unit scale, comparable to PE in $[-1, 1]$.
 - Training on a single `"wo ai Zhongguo"` to `"I love China"` pair tests pipeline wiring, causal masking, and memorization; real translation requires a large corpus and separate validation data to measure generalization. A quick way to check generalization is to train the reverse-sequence task from the 12 plan (`Study_Plan/2026-11-29_12_Encoder_Decoder.md`) and evaluate it on sequences the model never saw.
 
@@ -31,27 +31,27 @@ Two important notes apply to the toy training run in this note:
 
 A token embedding lookup returns vectors of dimension $d_{\text{model}}$ (set to $32$ in the example). With weight tying, the same matrix is also used as the output projection, so `Transformer.__init__` initializes `self.embedding.weight` from $\mathcal{N}(0, d_{\text{model}}^{-0.5})$. That small standard deviation keeps the tied output logits well scaled. The default `nn.Embedding` init is $\mathcal{N}(0, 1)$; multiplying those unscaled vectors by $\sqrt{d_{\text{model}}} \approx 5.7$ would make token embeddings much larger than the positional waves, which never go outside $[-1, 1]$. Starting small and then multiplying by $\sqrt{d_{\text{model}}}$ brings token vectors back to roughly unit scale, comparable to $PE$:
 
-$$
+```math
 X_{0} = \text{Dropout}\!\left(E_{\text{tok}}(\text{ids})\sqrt{d_{\text{model}}} + PE\right)
-$$
+```
 
 For token position $p$ and feature index $2k$ or $2k+1$, the deterministic sinusoidal positional encoding $PE$ uses paired sine and cosine frequencies:
 
-$$
+```math
 PE(p, 2k) = \sin\!\left(\dfrac{p}{10000^{2k / d_{\text{model}}}}\right),
 \qquad
 PE(p, 2k+1) = \cos\!\left(\dfrac{p}{10000^{2k / d_{\text{model}}}}\right)
-$$
+```
 
 In `Transformer.embed(ids)`, `i = torch.arange(0, self.d_model, 2)` supplies the $2k$ exponents, `pe[:, 0::2]` stores sine values, and `pe[:, 1::2]` stores cosine values.
 
 ### Multi-head attention (`attention`)
 
-Every attention call projects inputs into queries $Q$, keys $K$, and values $V$, splits the $d_{\text{model}}$ width across $H = \text{num\_heads}$ heads of width $d_{\text{head}} = d_{\text{model}} / H$ (`32 / 4 = 8`), and runs scaled dot-product attention per head:
+Every attention call projects inputs into queries $Q$, keys $K$, and values $V$, splits the $d_{\text{model}}$ width across $`H = \text{num\_heads}`$ heads of width $d_{\text{head}} = d_{\text{model}} / H$ (`32 / 4 = 8`), and runs scaled dot-product attention per head:
 
-$$
+```math
 \text{Attention}(Q, K, V) = \text{softmax}\!\left(\dfrac{QK^{T}}{\sqrt{d_{\text{head}}}} + M\right)V
-$$
+```
 
 Each of the three attention wrappers in the model differs only in where $Q$, $K$, $V$ come from and whether $M$ masks future positions or padded keys:
 

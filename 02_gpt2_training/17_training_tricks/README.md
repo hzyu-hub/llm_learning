@@ -38,14 +38,14 @@ Other matrices still start with standard deviation $0.02$. Biases start at zero 
 
 Let `it` be the zero-based update index, $W$ be the number of warmup updates, and $S$ be the decay endpoint. With $\eta_{\max}=6\times10^{-4}$ and $\eta_{\min}=6\times10^{-5}$, `get_lr` uses:
 
-$$
+```math
 \eta(i)=
 \begin{cases}
-\eta_{\max}(i+1)/W, & i<W,\\
-\eta_{\min}+\tfrac12\left[1+\cos\!\left(\pi\tfrac{i-W}{S-W}\right)\right](\eta_{\max}-\eta_{\min}), & W\le i<S,\\
+\eta_{\max}(i+1)/W, & i<W, \cr
+\eta_{\min}+\tfrac12\left[1+\cos\!\left(\pi\tfrac{i-W}{S-W}\right)\right](\eta_{\max}-\eta_{\min}), & W\le i<S, \cr
 \eta_{\min}, & i\ge S.
 \end{cases}
-$$
+```
 
 For the hand calculation, use $W=10$ and $S=100$. At `it=5`, $6\times10^{-4}\cdot6/10=3.6\times10^{-4}$. At `it=55`, the decay ratio is $(55-10)/(100-10)=0.5$, so the learning rate is $(6\times10^{-4}+6\times10^{-5})/2=3.3\times10^{-4}$. At `it=100` and beyond it is $6\times10^{-5}$. With zero-based indexing, `it=5` controls the sixth update. The training experiment uses the same formula with $S=300$, so it performs updates `0` through `299`.
 

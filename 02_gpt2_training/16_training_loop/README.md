@@ -50,7 +50,7 @@ $$
 
 For Tiny Shakespeare ($L = 1{,}115{,}394$), $b_{\text{split}} = 1{,}003{,}854$, giving $|d_{\text{train}}| = 1{,}003{,}854$ and $|d_{\text{val}}| = 111{,}540$. Each split must hold at least $T + 1$ tokens so at least one input-target window exists.
 
-For a batch of $B$ windows of length $T$ (default $B = 8$, $T = 128$), sample random starts $s_{b} \in \{0, \dots, |d_{\text{split}}| - T - 1\}$:
+For a batch of $B$ windows of length $T$ (default $B = 8$, $T = 128$), sample random starts $`s_{b} \in \{0, \dots, |d_{\text{split}}| - T - 1\}`$:
 
 $$
 x_{b, t} = d_{\text{split}}[s_{b} + t], \qquad y_{b, t} = d_{\text{split}}[s_{b} + t + 1], \qquad 0 \le t < T
@@ -69,9 +69,9 @@ $$
 
 At initialization, logits are near zero so $P(v \mid x_{b, \le t}) \approx \dfrac{1}{V}$ and:
 
-$$
+```math
 \mathcal{L}_{0} \approx -\ln\!\left(\dfrac{1}{V}\right) = \ln(V)
-$$
+```
 
 For Tiny Shakespeare ($V = 65$), $\ln(65) \approx 4.1744$, matching the observed step-0 losses (`train=4.1810`, `val=4.1754`). In code, `F.cross_entropy(logits.reshape(-1, logits.size(-1)), y.reshape(-1))` computes $\mathcal{L}$ directly from raw logits.
 
@@ -79,9 +79,9 @@ For Tiny Shakespeare ($V = 65$), $\ln(65) \approx 4.1744$, matching the observed
 
 Global L2 clipping caps the combined gradient norm across all parameter tensors at threshold $c = 1.0$:
 
-$$
+```math
 \|g\|_{2} = \sqrt{\sum_{i} \|g_{i}\|_{2}^{2}}, \qquad g_{\text{clipped}} = \min\!\left(1, \dfrac{c}{\|g\|_{2}}\right) g
-$$
+```
 
 Periodic evaluation reduces single-batch noise by averaging over $M = 10$ independent batches per split under `@torch.no_grad()` and `model.eval()` using dedicated evaluation generators (`eval_rngs`):
 
@@ -89,15 +89,15 @@ $$
 \hat{\mathcal{L}}_{\text{split}} = \dfrac{1}{M} \sum_{m=1}^{M} \mathcal{L}(x^{(m)}, y^{(m)})
 $$
 
-Both $\hat{\mathcal{L}}_{\text{train}}$ and $\hat{\mathcal{L}}_{\text{val}}$ are written to TensorBoard via `writer.add_scalars("Loss", ...)` and printed to stdout, while `finally: model.train(was_training)` restores training mode.
+Both $`\hat{\mathcal{L}}_{\text{train}}`$ and $`\hat{\mathcal{L}}_{\text{val}}`$ are written to TensorBoard via `writer.add_scalars("Loss", ...)` and printed to stdout, while `finally: model.train(was_training)` restores training mode.
 
 ### 2.4 Standard Decoding (`generate`)
 
 Using the last-position logits $z \in \mathbb{R}^{V}$ from `tokens[:, -model.context_length :]`:
 
 - **Greedy**: $\hat{w} = \arg\max_{v} z_{v}$.
-- **Temperature**: $\tilde{z}_{v} = z_{v} / \tau$ ($\tau > 0$).
-- **Top-k**: keep only $\tilde{z}_{v} \ge \tilde{z}_{(k)}$ and set smaller entries to $-\infty$.
+- **Temperature**: $`\tilde{z}_{v} = z_{v} / \tau`$ ($\tau > 0$).
+- **Top-k**: keep only $`\tilde{z}_{v} \ge \tilde{z}_{(k)}`$ and set smaller entries to $-\infty$.
 - **Top-p (nucleus)**: sort descending into $p_{(1)} \ge \dots \ge p_{(V)}$, compute $C_{r} = \sum_{j=1}^{r} p_{(j)}$, mark $C_{r} > p$, shift the mask right by 1, and set index 0 to `False` so the boundary token and top-1 token are always kept. Renormalize via softmax and sample with `torch.multinomial`. Both `top_k=1` and tiny `top_p` (e.g. $10^{-6}$) collapse to greedy decoding.
 
 ---
