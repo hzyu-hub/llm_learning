@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=gpt2-test
-#SBATCH --account=def-dayem_gpu
+#SBATCH --account=<YOUR_SLURM_ACCOUNT>
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gpus=h100_1g.10gb:1

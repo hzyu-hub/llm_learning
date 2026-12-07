@@ -18,14 +18,14 @@ Hands-on LLM implementation and study notes organized by learning phase. Each le
 | 10 | Masked Multi-Head Attention | [README](./01_transformer_and_gpt2/10_masked_multi_head_attention/README.md) | [Masked_multihead_attention.py](./01_transformer_and_gpt2/10_masked_multi_head_attention/Masked_multihead_attention.py) |
 | 11 | Decoder Block | [README](./01_transformer_and_gpt2/11_decoder_block/README.md) | [Decoder_Block.py](./01_transformer_and_gpt2/11_decoder_block/Decoder_Block.py) |
 | 12 | Original Transformer | [README](./01_transformer_and_gpt2/12_original_transformer/README.md) | [Transformer.py](./01_transformer_and_gpt2/12_original_transformer/Transformer.py) |
-| 13-15 | GPT-2 Architecture and Decoding | [README](./01_transformer_and_gpt2/13_14_15_gpt2/README.md) | [GPT-2.py](./01_transformer_and_gpt2/13_14_15_gpt2/GPT-2.py), [train.slurm](./01_transformer_and_gpt2/13_14_15_gpt2/train.slurm) |
+| 13-15 | GPT-2 Architecture and Decoding | [README](./01_transformer_and_gpt2/13_14_15_gpt2/README.md) | [GPT-2.py](./01_transformer_and_gpt2/13_14_15_gpt2/GPT-2.py), [train.slurm.example](./01_transformer_and_gpt2/13_14_15_gpt2/train.slurm.example) |
 
 ## Phase 2: GPT-2 Training
 
 | Lesson | Topic | Notes | Code |
 | --- | --- | --- | --- |
 | 16 | Training Loop | [README](./02_gpt2_training/16_training_loop/README.md) | Shared cumulative script in Lesson 17 |
-| 17 | Training Tricks | [README](./02_gpt2_training/17_training_tricks/README.md) | [Training_loop.py](./02_gpt2_training/17_training_tricks/Training_loop.py), [train.slurm](./02_gpt2_training/17_training_tricks/train.slurm) |
+| 17 | Training Tricks | [README](./02_gpt2_training/17_training_tricks/README.md) | [Training_loop.py](./02_gpt2_training/17_training_tricks/Training_loop.py), [train.slurm.example](./02_gpt2_training/17_training_tricks/train.slurm.example) |
 
 ## Shared Data
 
