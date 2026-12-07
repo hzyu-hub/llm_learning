@@ -280,7 +280,7 @@ Neither operation changes the numbers or computes attention. Keys and values fol
 For head $h$:
 
 $$
-A_h = \operatorname{softmax}\left(\frac{Q_hK_h^\top}{\sqrt{d_{\mathrm{head}}}}\right),
+A_h = \mathrm{softmax}\left(\frac{Q_hK_h^\top}{\sqrt{d_{\mathrm{head}}}}\right),
 \qquad O_h = A_hV_h
 $$
 
@@ -356,7 +356,7 @@ output = combined @ w_o
 For one token, if the head outputs are `[0.8, 0.4]` and `[1.6, 0.8]`, concatenation produces `[0.8, 0.4, 1.6, 0.8]`. It does not add or average them.
 
 $$
-Y = \operatorname{Concat}(O_1,\ldots,O_H)W_O
+Y = \mathrm{Concat}(O_1,\ldots,O_H)W_O
 $$
 
 ```text

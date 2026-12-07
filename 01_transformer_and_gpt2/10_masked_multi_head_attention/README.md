@@ -94,7 +94,7 @@ $$
 Then:
 
 $$
-A=\operatorname{softmax}(S+M),
+A=\mathrm{softmax}(S+M),
 \qquad O=AV.
 $$
 

@@ -62,7 +62,7 @@ Because $\exp(-\infty) = 0$, the `love` query gives exactly zero weight to the `
 For each token vector $x$, the first projection expands the feature dimension from $d_{\text{model}}$ to $d_{\text{ff}}$. ReLU replaces negative values with zero, and the second projection brings the vector back to $d_{\text{model}}$.
 
 $$
-\operatorname{FFN}(x) = \operatorname{ReLU}(xW_{1} + b_{1})W_{2} + b_{2}
+\mathrm{FFN}(x) = \mathrm{ReLU}(xW_{1} + b_{1})W_{2} + b_{2}
 $$
 
 ### Add & Norm
@@ -70,7 +70,7 @@ $$
 For one token, add the sublayer update to its input vector to get $z$. Then compute the mean and population variance across its $d = d_{\text{model}}$ features.
 
 $$
-z = x + \operatorname{Sublayer}(x),
+z = x + \mathrm{Sublayer}(x),
 \qquad
 \mu = \dfrac{1}{d}\sum_{k=1}^{d} z_{k},
 \qquad

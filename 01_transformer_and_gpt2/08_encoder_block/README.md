@@ -62,7 +62,7 @@ residual_layernorm_output = layer_norm(
 Mathematically, call this intermediate result $Z$:
 
 $$
-Z=\operatorname{LayerNorm}_1\left(X+\operatorname{Attention}(X)\right).
+Z=\mathrm{LayerNorm}_1\left(X+\mathrm{Attention}(X)\right).
 $$
 
 The residual addition provides a direct path for the input information and helps gradients flow during training.
@@ -84,8 +84,8 @@ Our FFN follows this path for each token:
 Mathematically:
 
 $$
-\operatorname{FFN}(Z)
-=\operatorname{GELU}(ZW_1+b_1)W_2+b_2.
+\mathrm{FFN}(Z)
+=\mathrm{GELU}(ZW_1+b_1)W_2+b_2.
 $$
 
 Every token uses the same FFN parameters, but the FFN processes each token independently. It does not directly mix token positions.
@@ -99,7 +99,7 @@ output = layer_norm(
 ```
 
 $$
-Y=\operatorname{LayerNorm}_2\left(Z+\operatorname{FFN}(Z)\right).
+Y=\mathrm{LayerNorm}_2\left(Z+\mathrm{FFN}(Z)\right).
 $$
 
 Notice the two residual inputs: attention adds back $X$, and the FFN adds back $Z$. Each sublayer adds its own input, rather than both adding the original $X$.

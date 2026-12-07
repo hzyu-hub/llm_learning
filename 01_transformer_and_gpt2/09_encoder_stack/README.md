@@ -120,18 +120,18 @@ Two heads and two encoder blocks describe different things: the heads calculate 
 Let $H_0=X$ be the embedded input. An encoder stack of $N$ encoder blocks computes:
 
 $$
-H_{\ell}=\operatorname{EncoderBlock}_{\ell}(H_{\ell-1}),
+H_{\ell}=\mathrm{EncoderBlock}_{\ell}(H_{\ell-1}),
 \qquad \ell=1,\ldots,N.
 $$
 
 For two blocks:
 
 $$
-H_1=\operatorname{EncoderBlock}_1(X),
+H_1=\mathrm{EncoderBlock}_1(X),
 $$
 
 $$
-H_2=\operatorname{EncoderBlock}_2(H_1).
+H_2=\mathrm{EncoderBlock}_2(H_1).
 $$
 
 In our code, $H_1$ is `output1` and $H_2$ is `output2`. Each encoder block uses the Post-LayerNorm calculation explained in [08_encoder_block](../08_encoder_block/README.md).

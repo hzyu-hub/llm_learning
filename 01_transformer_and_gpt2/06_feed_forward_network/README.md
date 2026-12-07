@@ -33,7 +33,7 @@ Attention already includes nonlinear operations such as softmax. The FFN is not 
 A common FFN contains two linear layers with an activation between them:
 
 $$
-\operatorname{FFN}(x) = \operatorname{GELU}(xW_1+b_1)W_2+b_2
+\mathrm{FFN}(x) = \mathrm{GELU}(xW_1+b_1)W_2+b_2
 $$
 
 Our example uses:
@@ -74,7 +74,7 @@ The larger hidden dimension gives the network more capacity to represent differe
 ### Activation: introduce nonlinearity
 
 $$
-a = \operatorname{GELU}(h)
+a = \mathrm{GELU}(h)
 $$
 
 The activation lets the FFN learn nonlinear feature relationships. Without it, the two linear layers would be equivalent to one affine transformation:
@@ -121,11 +121,11 @@ We keep the pipeline we already built rather than starting with a disconnected i
 This is **Post-LayerNorm**. Mathematically:
 
 $$
-Z = \operatorname{LayerNorm}_1\bigl(X+\operatorname{Attention}(X)\bigr)
+Z = \mathrm{LayerNorm}_1\bigl(X+\mathrm{Attention}(X)\bigr)
 $$
 
 $$
-Y = \operatorname{LayerNorm}_2\bigl(Z+\operatorname{FFN}(Z)\bigr)
+Y = \mathrm{LayerNorm}_2\bigl(Z+\mathrm{FFN}(Z)\bigr)
 $$
 
 The FFN receives `residual_layernorm_output`, not a new random input. Its residual connection adds **that same FFN input** back to `ffn_output`.

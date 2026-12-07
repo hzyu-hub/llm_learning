@@ -40,7 +40,7 @@ The nonlinear activation allows the FFN to learn more complex feature relationsh
 ReLU stands for **Rectified Linear Unit**:
 
 $$
-\operatorname{ReLU}(x)=\max(0,x).
+\mathrm{ReLU}(x)=\max(0,x).
 $$
 
 1. A negative value becomes zero.
@@ -65,13 +65,13 @@ The zero-gradient region can cause a neuron to stop learning if its pre-activati
 GELU stands for **Gaussian Error Linear Unit**:
 
 $$
-\operatorname{GELU}(x)=x\Phi(x),
+\mathrm{GELU}(x)=x\Phi(x),
 $$
 
 where $\Phi(x)$ is the standard normal cumulative distribution function:
 
 $$
-\Phi(x)=\frac{1}{2}\left[1+\operatorname{erf}\left(\frac{x}{\sqrt{2}}\right)\right].
+\Phi(x)=\frac{1}{2}\left[1+\mathrm{erf}\left(\frac{x}{\sqrt{2}}\right)\right].
 $$
 
 For intuition, think of $\Phi(x)$ as a smooth multiplier between zero and one:

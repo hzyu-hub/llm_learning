@@ -121,11 +121,11 @@ Both arrangements normally have one residual connection around attention and ano
 The original Transformer applies normalization **after residual addition**:
 
 $$
-Z = \operatorname{LayerNorm}_1\bigl(X+\operatorname{Attention}(X)\bigr)
+Z = \mathrm{LayerNorm}_1\bigl(X+\mathrm{Attention}(X)\bigr)
 $$
 
 $$
-Y = \operatorname{LayerNorm}_2\bigl(Z+\operatorname{FFN}(Z)\bigr)
+Y = \mathrm{LayerNorm}_2\bigl(Z+\mathrm{FFN}(Z)\bigr)
 $$
 
 The following is structural pseudocode: `attention` returns its output tensor, not an output-and-weights tuple. Dropout is omitted.
@@ -142,11 +142,11 @@ Read the attention sublayer as: attention calculation, residual addition, then n
 Many modern Transformers normalize **before each sublayer**:
 
 $$
-Z = X+\operatorname{Attention}\bigl(\operatorname{LayerNorm}_1(X)\bigr)
+Z = X+\mathrm{Attention}\bigl(\mathrm{LayerNorm}_1(X)\bigr)
 $$
 
 $$
-Y = Z+\operatorname{FFN}\bigl(\operatorname{LayerNorm}_2(Z)\bigr)
+Y = Z+\mathrm{FFN}\bigl(\mathrm{LayerNorm}_2(Z)\bigr)
 $$
 
 Again, this is structural pseudocode, with dropout omitted:
