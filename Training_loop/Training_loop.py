@@ -21,7 +21,7 @@ def LayerNorm(x, gamma, beta, eps=1e-5):
     return gamma * (x - mean) * torch.rsqrt(variance + eps) + beta
 
 
-def masked_causal_attention(x, w_q, w_k, w_v, w_o, num_heads, mask):
+def masked_causal_attention(x, w_q, w_k, w_v, w_o, num_heads, mask, *, training):
     """Attend to allowed positions (True in the shared 2D causal mask)."""
     batch, length, d_model = x.shape
     head_dim = d_model // num_heads
@@ -30,6 +30,7 @@ def masked_causal_attention(x, w_q, w_k, w_v, w_o, num_heads, mask):
     v = (x @ w_v).view(batch, length, num_heads, head_dim).transpose(1, 2)
     scores = (q @ k.transpose(-2, -1)) / math.sqrt(head_dim)
     weights = scores.masked_fill(~mask, float("-inf")).softmax(dim=-1)
+    weights = F.dropout(weights, p=0.1, training=training)
     attended = (weights @ v).transpose(1, 2).contiguous().view(batch, length, d_model)
     return attended @ w_o
 
@@ -42,16 +43,16 @@ def feed_forward(x, w1, b1, w2, b2):
 class TransformerBlock(nn.Module):
     """Use pre-normalization and residual connections for both sublayers."""
 
-    def __init__(self, d_model, num_heads, d_ff):
+    def __init__(self, d_model, num_heads, d_ff, residual_std=0.02):
         super().__init__()
         self.num_heads = num_heads
         self.w_q = nn.Parameter(torch.randn(d_model, d_model) * 0.02)
         self.w_k = nn.Parameter(torch.randn(d_model, d_model) * 0.02)
         self.w_v = nn.Parameter(torch.randn(d_model, d_model) * 0.02)
-        self.w_o = nn.Parameter(torch.randn(d_model, d_model) * 0.02)
+        self.w_o = nn.Parameter(torch.randn(d_model, d_model) * residual_std)
         self.w1 = nn.Parameter(torch.randn(d_model, d_ff) * 0.02)
         self.b1 = nn.Parameter(torch.zeros(d_ff))
-        self.w2 = nn.Parameter(torch.randn(d_ff, d_model) * 0.02)
+        self.w2 = nn.Parameter(torch.randn(d_ff, d_model) * residual_std)
         self.b2 = nn.Parameter(torch.zeros(d_model))
         self.gamma1 = nn.Parameter(torch.ones(d_model))
         self.beta1 = nn.Parameter(torch.zeros(d_model))
@@ -60,11 +61,21 @@ class TransformerBlock(nn.Module):
 
     def forward(self, x, mask):
         normalized = LayerNorm(x, self.gamma1, self.beta1)
-        x = x + masked_causal_attention(
-            normalized, self.w_q, self.w_k, self.w_v, self.w_o, self.num_heads, mask
+        attention = masked_causal_attention(
+            normalized,
+            self.w_q,
+            self.w_k,
+            self.w_v,
+            self.w_o,
+            self.num_heads,
+            mask,
+            training=self.training,
         )
+        x = x + F.dropout(attention, p=0.1, training=self.training)
         normalized = LayerNorm(x, self.gamma2, self.beta2)
-        return x + feed_forward(normalized, self.w1, self.b1, self.w2, self.b2)
+        ff = feed_forward(normalized, self.w1, self.b1, self.w2, self.b2)
+        x = x + F.dropout(ff, p=0.1, training=self.training)
+        return x
 
 
 class GPT2(nn.Module):
@@ -85,12 +96,16 @@ class GPT2(nn.Module):
         if d_model % num_heads:
             raise ValueError("d_model must be divisible by num_heads")
         self.context_length = context_length
+        residual_std = 0.02 / math.sqrt(2 * num_layers)
         self.token_embeddings = nn.Parameter(torch.randn(vocab_size, d_model) * 0.02)
         self.positional_embeddings = nn.Parameter(
             torch.randn(context_length, d_model) * 0.02
         )
         self.transformer_blocks = nn.ModuleList(
-            [TransformerBlock(d_model, num_heads, d_ff) for _ in range(num_layers)]
+            [
+                TransformerBlock(d_model, num_heads, d_ff, residual_std)
+                for _ in range(num_layers)
+            ]
         )
         self.gamma_final = nn.Parameter(torch.ones(d_model))
         self.beta_final = nn.Parameter(torch.zeros(d_model))
@@ -99,6 +114,7 @@ class GPT2(nn.Module):
         length = tokens.size(1)
         positions = torch.arange(length, device=tokens.device)
         x = self.token_embeddings[tokens] + self.positional_embeddings[positions]
+        x = F.dropout(x, p=0.1, training=self.training)
         mask = torch.ones(length, length, dtype=torch.bool, device=tokens.device).tril()
         for block in self.transformer_blocks:
             x = block(x, mask)
@@ -248,6 +264,19 @@ def select_device(name):
     return torch.device(name)
 
 
+def get_lr(step, warmup_steps, decay_steps, max_lr, min_lr):
+    """Return the scheduled learning rate using linear warmup and cosine decay."""
+    if warmup_steps > 0 and step < warmup_steps:
+        return max_lr * (step + 1) / warmup_steps  # Linear ramp up to max_lr
+    if step >= decay_steps:
+        return min_lr  # Hold at min_lr after cosine decay ends
+    ratio = (step - warmup_steps) / (
+        decay_steps - warmup_steps
+    )  # Decay progress in [0, 1)
+    cosine = 0.5 * (1.0 + math.cos(math.pi * ratio))  # Smooth weight from 1 down to 0
+    return min_lr + cosine * (max_lr - min_lr)  # Interpolate between max_lr and min_lr
+
+
 def main():
     """Train on shakespeare.txt, periodically save, and optionally resume."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -344,7 +373,11 @@ def main():
     }
 
     model = GPT2(**model_config).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
+    max_lr = 6e-4  # Peak learning rate after warmup
+    min_lr = 6e-5  # Floor learning rate (10% of max_lr)
+    warmup_steps = 500  # Linear warmup over the first 5% of 10,000 steps
+    max_norm = 1.0  # Clip gradients to this norm to avoid instability
+    optimizer = torch.optim.AdamW(model.parameters(), lr=max_lr)
 
     train_rng = torch.Generator().manual_seed(42)
     eval_rngs = {
@@ -388,7 +421,9 @@ def main():
         flush=True,
     )
 
-    writer = SummaryWriter("runs/shakespeare")
+    writer = SummaryWriter("runs/shakespeare_grad_clip")
+    clipped_steps = 0
+    total_updates = 0
     try:
         for step in range(start_step, args.steps + 1):
             if step % args.eval_interval == 0 or step == args.steps:
@@ -407,8 +442,12 @@ def main():
                 )
                 writer.flush()
 
+                clip_pct = (
+                    100.0 * clipped_steps / total_updates if total_updates > 0 else 0.0
+                )
+
                 print(
-                    f"step {step}: train={losses['train']:.4f} val={losses['val']:.4f}",
+                    f"step {step}: train={losses['train']:.4f} val={losses['val']:.4f} clipped={clip_pct:.1f}%",
                     flush=True,
                 )
 
@@ -442,8 +481,26 @@ def main():
             optimizer.zero_grad(set_to_none=True)
             loss = batch_loss(model, x, y)
             loss.backward()
-            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            grad_norm = nn.utils.clip_grad_norm_(
+                model.parameters(), max_norm, error_if_nonfinite=True
+            ).item()
+            total_updates += 1
+            if grad_norm > max_norm:
+                clipped_steps += 1
+            lr = get_lr(
+                step, warmup_steps, args.steps, max_lr, min_lr
+            )  # Compute LR for this update
+            for group in optimizer.param_groups:
+                group["lr"] = (
+                    lr  # Update all groups (stays compatible with grouped AdamW later)
+                )
+            if step % 20 == 0 or step == args.steps - 1:
+                writer.add_scalar(
+                    "LR", lr, step
+                )  # Log enough points to see the warmup ramp clearly
+                writer.add_scalar("GradNorm/PreClip", grad_norm, step)
             optimizer.step()
+
     finally:
         writer.close()
 
