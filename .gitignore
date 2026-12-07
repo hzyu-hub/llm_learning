@@ -5,3 +5,6 @@
 *.gguf
 __pycache__/
 *.out
+*.err
+runs/
+events.out.tfevents.*
