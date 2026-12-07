@@ -22,5 +22,5 @@ srun python -B -u Training_loop.py \
   --device cuda \
   --steps 10000 \
   --eval-interval 200 \
-  --checkpoint shakespeare_grad_clip.pt \
+  --checkpoint shakespeare_adamw_grouped.pt \
   --generate 500

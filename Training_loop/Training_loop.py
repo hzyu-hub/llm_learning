@@ -277,6 +277,33 @@ def get_lr(step, warmup_steps, decay_steps, max_lr, min_lr):
     return min_lr + cosine * (max_lr - min_lr)  # Interpolate between max_lr and min_lr
 
 
+def make_optimizer(model, lr, weight_decay=0.1, betas=(0.9, 0.95)):
+    """Build AdamW with weight decay on 2D matrices only and exempt 1D parameters."""
+    decay = []  # 2D weight matrices and embedding tables
+    no_decay = []  # 1D biases and LayerNorm scale/shift vectors
+    for param in model.parameters():
+        if not param.requires_grad:
+            continue  # Skip frozen parameters if any exist
+        if param.ndim >= 2:
+            decay.append(param)  # Apply decoupled weight decay to matrices
+        else:
+            no_decay.append(param)  # Keep biases and LayerNorm vectors unpenalized
+
+    decay_count = sum(p.numel() for p in decay)  # Total decayed parameter elements
+    no_decay_count = sum(p.numel() for p in no_decay)  # Total exempt parameter elements
+    print(
+        f"optimizer groups: decay={len(decay)} tensors ({decay_count:,} params), "
+        f"no_decay={len(no_decay)} tensors ({no_decay_count:,} params)",
+        flush=True,
+    )
+
+    param_groups = [
+        {"params": decay, "weight_decay": weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ]
+    return torch.optim.AdamW(param_groups, lr=lr, betas=betas, eps=1e-8)
+
+
 def main():
     """Train on shakespeare.txt, periodically save, and optionally resume."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -377,7 +404,9 @@ def main():
     min_lr = 6e-5  # Floor learning rate (10% of max_lr)
     warmup_steps = 500  # Linear warmup over the first 5% of 10,000 steps
     max_norm = 1.0  # Clip gradients to this norm to avoid instability
-    optimizer = torch.optim.AdamW(model.parameters(), lr=max_lr)
+    weight_decay = 0.1  # Stronger L2 shrinkage on 2D matrices only
+    betas = (0.9, 0.95)  # Standard LLM AdamW moments (faster beta2 adaptation)
+    optimizer = make_optimizer(model, lr=max_lr, weight_decay=weight_decay, betas=betas)
 
     train_rng = torch.Generator().manual_seed(42)
     eval_rngs = {
@@ -421,7 +450,7 @@ def main():
         flush=True,
     )
 
-    writer = SummaryWriter("runs/shakespeare_grad_clip")
+    writer = SummaryWriter("runs/shakespeare_adamw_grouped")
     clipped_steps = 0
     total_updates = 0
     try:
