@@ -182,10 +182,6 @@ def main():
     """Check full-prompt logits and 20 greedy tokens against Hugging Face."""
     model_id = "openai-community/gpt2"
 
-    model = GPT2LMHeadModel.from_pretrained(
-        model_id, use_safetensors=True, attn_implementation="eager"
-    )
-
     tokenizer = AutoTokenizer.from_pretrained(model_id)
     reference = GPT2LMHeadModel.from_pretrained(
         model_id, use_safetensors=True, attn_implementation="eager", dtype=torch.float64

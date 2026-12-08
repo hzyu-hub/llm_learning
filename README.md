@@ -26,6 +26,7 @@ Hands-on LLM implementation and study notes organized by learning phase. Each le
 | --- | --- | --- | --- |
 | 16 | Training Loop | [README](./02_gpt2_training/16_training_loop/README.md) | Shared cumulative script in Lesson 17 |
 | 17 | Training Tricks | [README](./02_gpt2_training/17_training_tricks/README.md) | [Training_loop.py](./02_gpt2_training/17_training_tricks/Training_loop.py), [train.slurm.example](./02_gpt2_training/17_training_tricks/train.slurm.example) |
+| 18 | Load GPT-2 124M Weights | [README](./02_gpt2_training/18_load_gpt2_weights/README.md) | [load_gpt2_weights.py](./02_gpt2_training/18_load_gpt2_weights/load_gpt2_weights.py) |
 
 ## Shared Data
 
