@@ -9,3 +9,4 @@ __pycache__/
 runs/
 events.out.tfevents.*
 *.slurm
+hf_cache/
