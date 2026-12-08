@@ -443,15 +443,14 @@ if __name__ == "__main__":
     main()
 ```
 
-### Running on Rorqual (Offline Compute Nodes)
+### Running on an Offline HPC Compute Node (Slurm)
 
-Compute nodes on HPC clusters like Rorqual do not have outbound internet access. Download the ~548 MB Hugging Face weights once on the login node into a local `hf_cache/` directory (excluded via `.gitignore`), then run the parity test offline on a CPU compute node:
+Compute nodes on many Slurm HPC clusters do not have outbound internet access. Download the ~548 MB Hugging Face weights once on a login node into a local `hf_cache/` directory (excluded via `.gitignore`), then run the parity test offline on a CPU compute node:
 
 ```bash
-# 1. On the login node: cache the tokenizer and weights locally
-cd ~/llm_learning/02_gpt2_training/18_load_gpt2_weights
-module load StdEnv/2023 python/3.11
-source "$HOME/venv/bin/activate"
+# 1. On a login node: cache the tokenizer and weights locally
+cd /path/to/18_load_gpt2_weights
+source /path/to/venv/bin/activate
 
 HF_HOME=./hf_cache python -c '
 from transformers import AutoTokenizer, GPT2LMHeadModel
@@ -461,13 +460,13 @@ print("Cached successfully.")
 '
 
 # 2. On a CPU compute node: run offline against the cached files
-srun --account=def-dayem_cpu --cpus-per-task=2 --mem=8G --time=00:10:00 \
-  bash -lc 'cd "$HOME/llm_learning/02_gpt2_training/18_load_gpt2_weights" && module load StdEnv/2023 python/3.11 && source "$HOME/venv/bin/activate" && OMP_NUM_THREADS=2 HF_HOME=./hf_cache HF_HUB_OFFLINE=1 python -u load_gpt2_weights.py'
+srun --account=<YOUR_SLURM_ACCOUNT> --cpus-per-task=2 --mem=8G --time=00:10:00 \
+  bash -lc 'cd /path/to/18_load_gpt2_weights && source /path/to/venv/bin/activate && OMP_NUM_THREADS=2 HF_HOME=./hf_cache HF_HUB_OFFLINE=1 python -u load_gpt2_weights.py'
 ```
 
 ### Expected Output
 
-Verified on a Rorqual CPU node (Slurm job `28793841`):
+Verified on a CPU node in `float64`:
 
 ```text
 Parameters:124,439,808; tensors: HF=148, custom=196
